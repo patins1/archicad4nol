@@ -2,11 +2,6 @@
 
 #include "NOLUtil.h"
 
-using namespace System::ComponentModel;
-using namespace System::Collections;
-using namespace System::Windows::Forms;
-using namespace System::Data;
-using namespace System::Drawing;
 using namespace System::Runtime::InteropServices;
 using namespace BIMTools;
 
@@ -134,14 +129,24 @@ namespace Panel_Test {
 		}
 
 		BrowserForm^ wb;
+		System::String^ _psets;
 
         void importPSets(System::String^ psets)
         {
             if (wb->browserCallback != nullptr)
             {
-                wb->browserCallback->importPSets(psets);
+				_psets = psets;
+				CallUndo(
+					"Import Psets",
+					gcnew System::Func<GSErrCode>(this, &MyObj::DoImportPSets)
+				);
             }
         }
+
+		GSErrCode DoImportPSets()
+		{
+			return wb->browserCallback->importPSets(_psets);
+		}
 
         System::String^ getCurrentProperties(System::String^ flags)
         {
@@ -170,7 +175,7 @@ namespace Panel_Test {
 	{
 	public:
 		SingletonBrowserCallback();
-		virtual void importPSets(System::String^ json);
+		virtual GSErrCode importPSets(System::String^ json);
 		virtual System::String^ getCurrentProperties(System::String^ flags);
 	};
 

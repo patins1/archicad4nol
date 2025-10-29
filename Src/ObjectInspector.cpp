@@ -37,16 +37,23 @@ void NOLProperty::Value::set(System::Object ^value)
 		}
 		ObjectInspector::objectInspector->PropertyGrid->Refresh();
 	}
-	ObjectInspector::objectInspector->updateProperty(sCategory + "." + Name, "" + value);
+	CallUndo(
+		"Import Psets",
+		gcnew System::Func<GSErrCode>(this, &NOLProperty::updateProperty)
+	);
 }
 
+GSErrCode NOLProperty::updateProperty()
+{
+	return ObjectInspector::objectInspector->updateProperty(sCategory + "." + Name, "" + objValue);
+}
 
 void ObjectInspector::updateObjectPropertiesPage()
 {
 	API_ElementUserData	userData;
 	char				dataStr [32000];	
 	API_SelectionInfo 	selectionInfo;
-	API_Neig			**selNeigs = NULL;
+	GS::Array<API_Neig> selNeigs;
 	API_Element			element;  
 	API_ElemTypeID		typeID;
 	GSErrCode			err;
@@ -63,10 +70,10 @@ void ObjectInspector::updateObjectPropertiesPage()
 		ObjectLibraryResponse ^luckyOne = nullptr;
 
 		for (Int32 i = 0; i < selectionInfo.sel_nElem; i++) {
-			typeID = Neig_To_ElemID ((*selNeigs)[i].neigID);
+			typeID = Neig_To_ElemID (selNeigs[i].neigID);
 			if (typeID != API_ZombieElemID) {			
 				BNZeroMemory (&element, sizeof (API_Element));
-				element.header.guid  = (*selNeigs)[i].guid;
+				element.header.guid  = selNeigs[i].guid;
 				err = ACAPI_Element_Get (&element);   
 				if (err == NoError) {
 					
@@ -86,7 +93,7 @@ void ObjectInspector::updateObjectPropertiesPage()
 						try {
 							System::Web::Script::Serialization::JavaScriptSerializer^ ser=getSerializer();
 							ObjectLibraryResponse^ foo = ser->Deserialize<ObjectLibraryResponse^>(jsonInput);
-							System::Collections::Generic::IList<System::String^> ^propNames = gcnew System::Collections::Generic::List<System::String^>();
+							System::Collections::Generic::IList<System::String^> ^propNames = gcnew System::Collections::Generic::List<System::String^>(0);
 							for each (ProductLine ^line in foo->productLineProperties)
 							{
 								propNames->Add(line->name);
@@ -140,14 +147,14 @@ void ObjectInspector::updateObjectPropertiesPage()
 }
 
 
-void ObjectInspector::updateProperty(String ^name, String ^value)
+GSErrCode ObjectInspector::updateProperty(String ^name, String ^value)
 {
 
 	API_ElementUserData	userData;
 	char				dataStr [32000];
 	
 	API_SelectionInfo 	selectionInfo;
-	API_Neig			**selNeigs = NULL;
+	GS::Array<API_Neig> selNeigs;
 	API_Element			element;  
 	API_ElemTypeID		typeID;
 	GSErrCode			err;
@@ -155,17 +162,17 @@ void ObjectInspector::updateProperty(String ^name, String ^value)
 	// ------- Check selection -------
 	err = ACAPI_Selection_Get (&selectionInfo, &selNeigs, false);
 	if (err != NoError) {
-		return;
+		return err;
 	}
 
 	try
 	{
 
 		for (Int32 i = 0; i < selectionInfo.sel_nElem; i++) {
-			typeID = Neig_To_ElemID ((*selNeigs)[i].neigID);
+			typeID = Neig_To_ElemID (selNeigs[i].neigID);
 			if (typeID != API_ZombieElemID) {
 				BNZeroMemory (&element, sizeof (API_Element));;
-				element.header.guid  = (*selNeigs)[i].guid;
+				element.header.guid  = selNeigs[i].guid;
 				err = ACAPI_Element_Get (&element);   
 				if (err == NoError) {
 					BNZeroMemory (&userData, sizeof (API_ElementUserData));
@@ -188,7 +195,7 @@ void ObjectInspector::updateProperty(String ^name, String ^value)
 								}
 							}
 							String ^string_data = ser->Serialize(foo);	
-							setUserData(element, string_data);
+							err = setUserData(element, string_data);
 						}
 						catch (System::Exception^ ex) {
 							System::String ^message = ex->Message + "\n" + ex->StackTrace;
@@ -205,4 +212,5 @@ void ObjectInspector::updateProperty(String ^name, String ^value)
 		System::String ^message = ex->Message + "\n" + ex->StackTrace;
 		System::IO::File::WriteAllText(NOLClient + "debug\\ErrorMessage.txt", message);
 	}
+	return err;
 }

@@ -60,7 +60,7 @@ public:
 // --- TestSettingsPageObserver ------------------------------------------------
 
 class TestSettingsPageObserver:	public  DG::PanelObserver,
-								public	DG::TextEditObserver,
+								public	DG::TextEditBaseObserver,
 								public	DG::RealEditObserver,
 								public  DG::CompoundItemObserver,
 								public  DG::ButtonItemObserver,
@@ -91,7 +91,7 @@ public:
 	explicit TestSettingsPageObserver (TestSettingsPage* testPage);
 	~TestSettingsPageObserver (void);
 
-	virtual void importPSets(System::String^ psets);
+	virtual GSErrCode importPSets(System::String^ psets);
 	virtual System::String^ getCurrentProperties(System::String^ flags);
 };
 

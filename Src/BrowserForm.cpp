@@ -29,12 +29,7 @@
 #include	"Folder.hpp"
 #include	"FileSystem.hpp"
 
-using namespace System::ComponentModel;
-using namespace System::Collections;
 using namespace System::Windows::Forms;
-using namespace System::Data;
-using namespace System::Drawing;
-using namespace System::Runtime::InteropServices;
 
 namespace Panel_Test {
 	
@@ -289,7 +284,8 @@ System::Void BrowserForm::BrowserForm_KeyDown(System::Object^ sender, System::Wi
 				zoomVariant.lVal = zoomFactor;
 				out.vt = 0; // Variable type is not specified.
 
-				(safe_cast<IWebBrowser2^>(webBrowser1->ActiveXInstance))->ExecWB(OLECMDID::OLECMDID_OPTICAL_ZOOM, OLECMDEXECOPT::OLECMDEXECOPT_DONTPROMPTUSER, &zoomVariant, &out);
+				IWebBrowser2^ pBrowser = safe_cast<IWebBrowser2^>(webBrowser1->ActiveXInstance);
+				pBrowser->ExecWB(OLECMDID::OLECMDID_OPTICAL_ZOOM, OLECMDEXECOPT::OLECMDEXECOPT_DONTPROMPTUSER, &zoomVariant, &out);
 			}
 			break;
 	}
@@ -319,14 +315,14 @@ void showBrowser()
 		BrowserForm::dlg = nullptr;
 	}
 
-	System::String^ iniPath = NOLClient+"config.ini";
-	System::String^ BIMUIURL = (gcnew Ini::IniFile(NOLServer + "config.ini"))->IniReadValue("MAIN", "BIMUIURL");
-	if (BIMUIURL == "")
+	System::String^ iniPath = NOLClient + "config.ini";
+	System::String^ RAASCMSURL = (gcnew Ini::IniFile(NOLServer + "config.ini"))->IniReadValue("MAIN", "RAASCMSURL");
+	if (RAASCMSURL == "")
 	{
-		BIMUIURL = (gcnew Ini::IniFile(iniPath))->IniReadValue("MAIN", "BIMUIURL");
-		if (BIMUIURL == "")
+		RAASCMSURL = (gcnew Ini::IniFile(iniPath))->IniReadValue("MAIN", "RAASCMSURL");
+		if (RAASCMSURL == "")
 		{
-			WriteReport_Alert ("BIMUIURL not defined in " + iniPath +"!");
+			WriteReport_Alert("RAASCMSURL not defined in " + iniPath + "!");
 			return;
 		}
 	}
@@ -337,7 +333,7 @@ void showBrowser()
 	dlg->getWebBrowser()->ObjectForScripting = dlg->myObj; //IE	
 	//dlg->browserCallback = this;  
 	System::String^ userName = System::Security::Principal::WindowsIdentity::GetCurrent()->Name;
-	dlg->getWebBrowser()->Navigate(BIMUIURL + "?username=" + System::Uri::EscapeUriString(userName) + "&ieversion=" + System::Uri::EscapeUriString(dlg->getWebBrowser()->Version->ToString()) + "&osversion=" + System::Uri::EscapeUriString(System::Environment::OSVersion::get()->VersionString) + "&cadtool=" + System::Uri::EscapeUriString("Archicad 14") + "&ownversion=1"); //IE
+	dlg->getWebBrowser()->Navigate(RAASCMSURL + "?username=" + System::Uri::EscapeUriString(userName) + "&ieversion=" + System::Uri::EscapeUriString(dlg->getWebBrowser()->Version->ToString()) + "&osversion=" + System::Uri::EscapeUriString(System::Environment::OSVersion::get()->VersionString) + "&cadtool=" + System::Uri::EscapeUriString("Archicad 14") + "&ownversion=1"); //IE
 	dlg->Show();
 	BrowserForm::dlg = dlg;
 }
@@ -362,70 +358,52 @@ void	ucscpy (unsigned short * dest, const wchar_t * src)
 //  Retrieves a valid location for creating library part
 // -----------------------------------------------------------------------------
 
-static GSErrCode	GetLocation (IO::Location*& loc, bool useEmbeddedLibrary)
+static GSErrCode	GetLocation(IO::Location*& loc, bool useEmbeddedLibrary)
 {
-	API_LibrariesInfo	libInfo;
-	BNZeroMemory (&libInfo, sizeof (API_LibrariesInfo));
-	loc = NULL;
+	GS::Array<API_LibraryInfo>	libInfo;
+	loc = nullptr;
 
 	GSErrCode err = NoError;
 
 	if (useEmbeddedLibrary) {
+		Int32 embeddedLibraryIndex = -1;
 		// get embedded library location
-		if (ACAPI_Environment (APIEnv_GetLibrariesID, &libInfo, NULL) == NoError) {
-			try {
-				loc = new IO::Location ((*libInfo.locations)[libInfo.embeddedLibraryIndex]);
-			} catch (std::bad_alloc&) {
-				return APIERR_MEMFULL;
-			}
-			for (Int32 ii = 0; ii < libInfo.nLib; ii++) {
-				(*libInfo.locations)[ii].~Location ();
-			}
-			BMKillHandle (reinterpret_cast<GSHandle *> (&libInfo.locations));
-			if (loc != NULL) {
-				IO::Location ownFolderLoc (*loc);
-				ownFolderLoc.AppendToLocal ("National Object Library");
-				err = IO::fileSystem.CreateFolder (ownFolderLoc);
-				if (err == NoError || err == IO::Folder::TargetExists)
-					loc->AppendToLocal ("National Object Library");
+		if (ACAPI_LibraryManagement_GetLibraries(&libInfo, &embeddedLibraryIndex) == NoError && embeddedLibraryIndex >= 0) {
+			loc = new IO::Location(libInfo[embeddedLibraryIndex].location);
+
+			if (loc != nullptr) {
+				IO::Location ownFolderLoc(*loc);
+				ownFolderLoc.AppendToLocal(IO::Name("National Object Library"));
+				err = IO::fileSystem.CreateFolder(ownFolderLoc);
+				if (err == NoError || err == IO::FileSystem::TargetExists)
+					loc->AppendToLocal(IO::Name("National Object Library"));
 			}
 		}
-	} else {
-		// register an own folder and create in it the library part
-		if (ACAPI_Environment (APIEnv_GetLibrariesID, &libInfo, NULL) == NoError) {
+	}
+	else {
+		// register our own folder and create the library part in it
+		if (ACAPI_LibraryManagement_GetLibraries(&libInfo) == NoError) {
 			IO::Location folderLoc;
 			API_SpecFolderID specID = API_UserDocumentsFolderID;
-			ACAPI_Environment (APIEnv_GetSpecFolderID, &specID, &folderLoc);
-			folderLoc.AppendToLocal ("National Object Library");
-			IO::Folder destFolder (folderLoc, IO::Folder::Create);
-			if (destFolder.GetStatus () != NoError || !destFolder.IsWriteable ())
+			ACAPI_ProjectSettings_GetSpecFolder(&specID, &folderLoc);
+			folderLoc.AppendToLocal(IO::Name("National Object Library"));
+			IO::Folder destFolder(folderLoc, IO::Folder::Create);
+			if (destFolder.GetStatus() != NoError || !destFolder.IsWriteable())
 				return APIERR_GENERAL;
 
-			loc = new IO::Location (folderLoc);
+			loc = new IO::Location(folderLoc);
 
-			for (Int32 ii = 0; ii < libInfo.nLib; ii++) {
-				if (folderLoc == (*libInfo.locations)[ii])
+			for (UInt32 ii = 0; ii < libInfo.GetSize(); ii++) {
+				if (folderLoc == libInfo[ii].location)
 					return NoError;
 			}
 
-			BMhSetSize (reinterpret_cast<GSHandle>(libInfo.locations), (libInfo.nLib + 1) * sizeof (IO::Location));
-			if (BMError () != NoError)
-				return APIERR_MEMFULL;
+			API_LibraryInfo		li;
+			li.location = folderLoc;
 
-			IO::Location	*pLoc = *libInfo.locations + libInfo.nLib;
-			try {
-				new (pLoc) IO::Location (folderLoc);
-			} catch (std::bad_alloc&) {
-				DBBREAK_STR ("Not enough memory");
-				return APIERR_MEMFULL;
-			}
-			libInfo.nLib++;
+			libInfo.Push(li);
 
-			if (ACAPI_Environment (APIEnv_SetLibrariesID, &libInfo, NULL) == NoError) {
-				for (Int32 ii = 0; ii < libInfo.nLib; ii++)
-					(*libInfo.locations)[ii].~Location ();
-				BMKillHandle (reinterpret_cast<GSHandle *> (&libInfo.locations));
-			}
+			ACAPI_LibraryManagement_SetLibraries(&libInfo);
 		}
 	}
 
@@ -443,12 +421,11 @@ static GSErrCode	GetLocation (IO::Location*& loc, bool useEmbeddedLibrary)
 //  Creates a simple Library Part
 // -----------------------------------------------------------------------------
 
-static void Do_CreateLibraryPart (char* libraryName, char* script_3d, char* subtype, char* A, char* B, char* ZZYZX)
+static void Do_CreateLibraryPart (char* libraryName, char* script_3d, const char* subtype, char* A, char* B, char* ZZYZX)
 {
 	GSErrCode err = NoError;
 
-	API_LibPart libPart;
-	BNZeroMemory (&libPart, sizeof (API_LibPart));
+	API_LibPart libPart{};
 	libPart.typeID = APILib_ObjectID;
 	libPart.isTemplate = false;
 	libPart.isPlaceable = true;
@@ -462,65 +439,64 @@ static void Do_CreateLibraryPart (char* libraryName, char* script_3d, char* subt
 		return;
 	}
 
-	ACAPI_Environment (APIEnv_OverwriteLibPartID, (void *) (Int32) true, NULL);
-	err = ACAPI_LibPart_Create (&libPart);
-	ACAPI_Environment (APIEnv_OverwriteLibPartID, (void *) (Int32) false, NULL);
+	ACAPI_LibraryManagement_OverwriteLibPart((Int32)true);
+	err = ACAPI_LibraryPart_Create(&libPart);
+	ACAPI_LibraryManagement_OverwriteLibPart((Int32)false);
 
 	if (err == NoError) {
-		char* buffer;
+		char buffer[1000];
 
-		API_LibPartSection section;
+		API_LibPartSection section{};
 
 		// Comment script section
-		BNZeroMemory (&section, sizeof (API_LibPartSection));
 		section.sectType = API_SectComText;
-		ACAPI_LibPart_NewSection (&section);
-		buffer = "Imported from National Object Library";		
-		ACAPI_LibPart_WriteSection (Strlen32 (buffer), buffer);
-		ACAPI_LibPart_EndSection ();
+		ACAPI_LibraryPart_NewSection(&section);
+		sprintf(buffer, "Imported from National Object Library");
+		ACAPI_LibraryPart_WriteSection (Strlen32 (buffer), buffer);
+		ACAPI_LibraryPart_EndSection ();
 
 		// Master script section
-		BNZeroMemory (&section, sizeof (API_LibPartSection));
+		section = {};
 		section.sectType = API_Sect1DScript;
-		ACAPI_LibPart_NewSection (&section);
-		buffer = "";
-		ACAPI_LibPart_WriteSection (Strlen32 (buffer), buffer);
-		ACAPI_LibPart_EndSection ();
+		ACAPI_LibraryPart_NewSection (&section);
+		buffer[0] = '\0';
+		ACAPI_LibraryPart_WriteSection (Strlen32 (buffer), buffer);
+		ACAPI_LibraryPart_EndSection ();
 
 		// 3D script section
-		BNZeroMemory (&section, sizeof (API_LibPartSection));
+		section = {};
 		section.sectType = API_Sect3DScript;
-		ACAPI_LibPart_NewSection (&section);
-		buffer = script_3d;
-		ACAPI_LibPart_WriteSection (Strlen32 (buffer), buffer);
-		ACAPI_LibPart_EndSection ();
+		ACAPI_LibraryPart_NewSection (&section);
+		ACAPI_LibraryPart_WriteSection (Strlen32 (script_3d), script_3d);
+		ACAPI_LibraryPart_EndSection ();
 
 		// 2D script section
-		BNZeroMemory (&section, sizeof (API_LibPartSection));
+		section = {};
 		section.sectType = API_Sect2DScript;
-		ACAPI_LibPart_NewSection (&section);
-		buffer = "PROJECT2 4, 270, 2\r\n";
-		ACAPI_LibPart_WriteSection (Strlen32 (buffer), buffer);
-		ACAPI_LibPart_EndSection ();
+		ACAPI_LibraryPart_NewSection (&section);
+		sprintf(buffer, "PROJECT2 4, 270, 2%s", GS::EOL);
+		ACAPI_LibraryPart_WriteSection (Strlen32 (buffer), buffer);
+		ACAPI_LibraryPart_EndSection ();
 
 		// Parameter script section
-		/*BNZeroMemory (&section, sizeof (API_LibPartSection));
+		/*section = {};
 		section.sectType = API_SectVLScript;
-		ACAPI_LibPart_NewSection (&section);
-		buffer = "VALUES \"zzyzx\" RANGE [6,]\r\n";
-		ACAPI_LibPart_WriteSection (Strlen32 (buffer), buffer);
-		ACAPI_LibPart_EndSection ();*/
+		ACAPI_LibraryPart_NewSection (&section);
+		sprintf (buffer, "VALUES \"zzyzx\" RANGE [6,]%s", GS::EOL);
+		ACAPI_LibraryPart_WriteSection (Strlen32 (buffer), buffer);
+		ACAPI_LibraryPart_EndSection ();*/
 		
 		if (ZZYZX!=NULL && strlen(ZZYZX)>=1)
 		{
 		double zz = atof(ZZYZX);
 		// Parameters section
-		BNZeroMemory (&section, sizeof (API_LibPartSection));
+		section = {};
 		section.sectType = API_SectParamDef;
 
-		API_AddParType** addPars = reinterpret_cast<API_AddParType**>(BMAllocateHandle (sizeof (API_AddParType), ALLOCATE_CLEAR, 0));
+		short nPars = 1;
+		API_AddParType** addPars = reinterpret_cast<API_AddParType**>(BMAllocateHandle (nPars * sizeof (API_AddParType), ALLOCATE_CLEAR, 0));
 		if (addPars != NULL) {
-			API_AddParType* pAddPar = (*addPars);
+			API_AddParType* pAddPar = &(*addPars)[0];
 			pAddPar->typeID = APIParT_Mater;
 			pAddPar->typeMod = 0;
 			BIMTools::CHTruncate ("zzyzx", pAddPar->name, sizeof (pAddPar->name));
@@ -534,14 +510,13 @@ static void Do_CreateLibraryPart (char* libraryName, char* script_3d, char* subt
 			if (B!=NULL && strlen(B)>=1)
 				bb = atof(B);
 			GSHandle sectionHdl = NULL;
-			ACAPI_LibPart_GetSect_ParamDef (&libPart, addPars, &aa, &bb, NULL, &sectionHdl);
+			ACAPI_LibraryPart_GetSect_ParamDef (&libPart, addPars, &aa, &bb, NULL, &sectionHdl);
 
-			API_LibPartDetails details;
-			BNZeroMemory (&details, sizeof (API_LibPartDetails));
+			API_LibPartDetails details{};
 			details.object.autoHotspot = false;
-			ACAPI_LibPart_SetDetails_ParamDef (&libPart, sectionHdl, &details);
+			ACAPI_LibraryPart_SetDetails_ParamDef (&libPart, sectionHdl, &details);
 
-			ACAPI_LibPart_AddSection (&section, sectionHdl, NULL);
+			ACAPI_LibraryPart_AddSection (&section, sectionHdl, NULL);
 
 			BMKillHandle (reinterpret_cast<GSHandle*>(&addPars));
 			BMKillHandle (&sectionHdl);
@@ -551,7 +526,7 @@ static void Do_CreateLibraryPart (char* libraryName, char* script_3d, char* subt
 		}
 		// Save the constructed library part
 		if (err == NoError)
-			err = ACAPI_LibPart_Save (&libPart);
+			err = ACAPI_LibraryPart_Save (&libPart);
 
 		if (libPart.location != NULL) {
 			GS::UniString p;
@@ -570,8 +545,6 @@ static void Do_CreateLibraryPart (char* libraryName, char* script_3d, char* subt
 	return;
 }		// Do_CreateLibraryPart
 
-
-	
 	
 ObjectLibraryResponse^ importJson(System::String^ json) {
     System::IO::File::WriteAllText(NOLClient+"debug\\importPSets.json", json);
@@ -615,13 +588,12 @@ ObjectLibraryResponse^ importJson(System::String^ json) {
 			//register gsm file
 			char* c_gsmFile = (char*)(void*)Marshal::StringToHGlobalAnsi(gsmFile);	
 			IO::Location    fileLoc (c_gsmFile);
-			API_LibPart      libPart;
-			BNZeroMemory (&libPart, sizeof (API_LibPart));
+			API_LibPart      libPart{};
 			libPart.typeID   = APILib_ObjectID;
 			libPart.location = &fileLoc;
-			err = ACAPI_LibPart_Register (&libPart);
+			err = ACAPI_LibraryPart_Register (&libPart);
 			if (err != NoError) {
-				WriteReport_Alert (gcnew System::String("") + "ACAPI_LibPart_Register failed"+err);
+				WriteReport_Alert (gcnew System::String("") + "ACAPI_LibraryPart_Register failed"+err);
 			}
 			System::Runtime::InteropServices::Marshal::FreeHGlobal(System::IntPtr(c_gsmFile));	
 		}
@@ -632,7 +604,7 @@ ObjectLibraryResponse^ importJson(System::String^ json) {
 	} else
 	if (fooInput->libraryPart != nullptr) 
 	{
-		char* subtype;
+		const char* subtype;
 		if (fooInput->productLineName->Contains("Window"))
 			subtype = "{4ABD0A6E-634B-4931-B3AA-9BEE01F35CDF}-{396FA9C5-33C0-454D-B283-0DE1E26225DD}";
 		else
@@ -679,32 +651,37 @@ ObjectLibraryResponse^ importJson(System::String^ json) {
 	}
 	return fooInput;
 }
-	
 
-static void		Do_Save_IfcFile (const char* path)
+static void		Do_Save_IfcFile(const char* path, API_IfcTypeID ifcFileType = API_IFC)
 {
-	API_FileSavePars	fsp;
-	API_SavePars_Ifc	pars_ifc;
-	GSErrCode			err;
-
-	BNZeroMemory (&fsp, sizeof (API_FileSavePars));
-	fsp.fileTypeID = APIFType_IfcFile;
-	fsp.file = new IO::Location (path);
-
-	BNZeroMemory (&pars_ifc, sizeof (pars_ifc));
-	pars_ifc.subType = APIIfc_2x3;
-
-	err = ACAPI_Automate (APIDo_SaveID, &fsp, &pars_ifc);
+	API_IFCTranslatorIdentifier firstTranslator;
+	GS::Array<API_IFCTranslatorIdentifier> ifcExportTranslators;
+	GSErrCode err = ACAPI_IFC_GetIFCExportTranslatorsList(ifcExportTranslators);
 	if (err != NoError) {
-		WriteReport_Alert (gcnew System::String("") + "Error in APIDo_SaveID (Ifc): " + err);
+		WriteReport("Can't get IFC export translator");
+		return;
 	}
 
-	delete fsp.file;
+	if (DBVERIFY(!ifcExportTranslators.IsEmpty())) {
+		firstTranslator = ifcExportTranslators.GetFirst();
+	}
 
-	return;
+	API_SavePars_Ifc	pars_ifc{};
+	pars_ifc.subType = ifcFileType;
+	pars_ifc.translatorIdentifier = firstTranslator;
+	pars_ifc.elementsToIfcExport = API_VisibleElementsOnAllStories;
+	pars_ifc.elementsSet = nullptr;
+
+	API_FileSavePars	fsp{};
+	fsp.fileTypeID = APIFType_IfcFile;
+	fsp.file = new IO::Location(path);
+	err = ACAPI_ProjectOperation_Save(&fsp, &pars_ifc);
+	if (err != NoError) {
+		WriteReport_Alert(gcnew System::String("") + "Error in APIDo_SaveID (Ifc): " + err);
+	}
+
 }		// Do_Save_IfcFile
 
-	
 System::String^ getAllProperties(System::String^ flags) {
 
 	bool exportIfc = flags->Contains("exportIfc");
@@ -713,32 +690,20 @@ System::String^ getAllProperties(System::String^ flags) {
 
 	ObjectLibraryResponse^ allProps = gcnew ObjectLibraryResponse();
 
-	API_ElemTypeID		typeID;
-	UInt32				longtype;
-	API_Elem_Head		elemHead;
-	API_ElementUserData	userData;
-	Int32				nElem, i;
-	GSErrCode			err = NoError;
 	char				dataStr [32000];
 	char				guidStr [100];
 
-	for (longtype = (Int32) API_FirstElemType; longtype <= (Int32) API_LastElemType; longtype++) {
-		typeID = (API_ElemTypeID) longtype;
-		err = ACAPI_Element_GetNum (typeID, &nElem);
-		if (err != NoError) {
-			continue;
-		}
+	for (API_ElemTypeID typeID = API_FirstElemType; typeID <= API_LastElemType; typeID = static_cast<API_ElemTypeID> (static_cast<int> (typeID) + 1)) {
+		GS::Array<API_Guid> elemList;
+		ACAPI_Element_GetElemList(typeID, &elemList);
 
-		BNZeroMemory (&elemHead, sizeof (API_Elem_Head));
-		BNZeroMemory (&userData, sizeof (API_ElementUserData));
-
-		for (i = 1; i <= nElem; i++) {
-			if (ACAPI_Element_Filter_Index (typeID, i, 0)) {	// filter to existing elements
-				totalElements++;
-				elemHead.typeID = typeID;
-				elemHead.index = i;
-				BNZeroMemory (&userData, sizeof (API_ElementUserData));
-				err = ACAPI_Element_GetUserData (&elemHead, &userData);
+		for (auto elemGuid : elemList) {
+			totalElements++;
+			API_Elem_Head elemHead{};
+			API_ElementUserData	userData{};
+			elemHead.guid = elemGuid;
+			GSErrCode err = ACAPI_Element_GetUserData(&elemHead, &userData);
+			if (err == NoError) {
 				if (userData.dataHdl!=0) {
 					BIMTools::CHTruncate (*userData.dataHdl, dataStr, BMGetHandleSize (userData.dataHdl));
 					BMKillHandle (&userData.dataHdl);
@@ -795,13 +760,13 @@ void createBackup(API_Element &element, ObjectLibraryResponse ^backup)
 	}
 }
 
-void SingletonBrowserCallback::importPSets(System::String^ json) {
+GSErrCode SingletonBrowserCallback::importPSets(System::String^ json) {
 	ObjectLibraryResponse^ fooInput = importJson(json);
-	if (fooInput==nullptr) return;
+	if (fooInput==nullptr) return APIERR_BADPARS;
 
 	API_SelectionInfo 	selectionInfo;
-	API_Neig			**selNeigs = NULL;
-	API_Element			element;  
+	GS::Array<API_Neig> selNeigs;
+	API_Element			element{};
 	API_ElemTypeID		typeID;
 	GSErrCode			err;
 
@@ -813,7 +778,7 @@ void SingletonBrowserCallback::importPSets(System::String^ json) {
 		if (line->name->Equals("#GUID"))
 		{
             createBackup(element, backup);
-			BNZeroMemory (&element, sizeof (API_Element));
+			element = {};
 			char* str = (char*)(void*)Marshal::StringToHGlobalAnsi(line->value);		
 			element.header.guid  = APIGuidFromString(str);
 			System::Runtime::InteropServices::Marshal::FreeHGlobal(System::IntPtr(str));
@@ -838,23 +803,23 @@ void SingletonBrowserCallback::importPSets(System::String^ json) {
 		if (notFound >= 1)
 			msg += notFound + " GUIDs could not be found in the CAD model.\n";
 		WriteReport_Alert (msg);
-		return;
+		return APIERR_BADPARS;
 	}
 
 	// ------- Check selection -------
 	err = ACAPI_Selection_Get (&selectionInfo, &selNeigs, false);
 	if (err != NoError) {
-		return;
+		return err;
 	}
 
 	try
 	{
 
 		for (Int32 i = 0; i < selectionInfo.sel_nElem; i++) {
-			typeID = Neig_To_ElemID ((*selNeigs)[i].neigID);
-			if (typeID != API_ZombieElemID) {	
-				BNZeroMemory (&element, sizeof (API_Element));;
-				element.header.guid  = (*selNeigs)[i].guid;
+			typeID = Neig_To_ElemID (selNeigs[i].neigID);
+			if (typeID != API_ZombieElemID) {
+				element = {};
+				element.header.guid  = selNeigs[i].guid;
 				err = ACAPI_Element_Get (&element);   
 				if (err == NoError) {
 					try { 
@@ -874,6 +839,7 @@ void SingletonBrowserCallback::importPSets(System::String^ json) {
 		System::String ^message = ex->Message + "\n" + ex->StackTrace;
 		System::IO::File::WriteAllText(NOLClient + "debug\\ErrorMessage.txt", message);
 	}
+	return NoError;
 }
 
 
@@ -906,7 +872,7 @@ System::String^ adjustBlobForNOLServer(System::String^ jsonInput, int elementTyp
 			objectType = "Space";
 		if (elementType==API_CurtainWallID)
 			objectType = "CurtainWall";
-		if (elementType==API_Extended_Stair)
+		if (elementType== API_StairID)
 			objectType = "Stair";
 
 		if (elementType==API_ObjectID) {
@@ -962,12 +928,10 @@ System::String^ SingletonBrowserCallback::getCurrentProperties(System::String^ f
 		} 
 	}
 
-	API_ElementUserData	userData;
 	char				dataStr [32000];
 	
 	API_SelectionInfo 	selectionInfo;
-	API_Neig			**selNeigs = NULL;	
-	API_Element			element;  
+	GS::Array<API_Neig> selNeigs;
 	API_ElemTypeID		typeID;
 	GSErrCode			err;
 
@@ -979,13 +943,13 @@ System::String^ SingletonBrowserCallback::getCurrentProperties(System::String^ f
 	{
 
 		for (Int32 i = 0; i < selectionInfo.sel_nElem; i++) {
-			typeID = Neig_To_ElemID ((*selNeigs)[i].neigID);
+			typeID = Neig_To_ElemID (selNeigs[i].neigID);
 			if (typeID != API_ZombieElemID) {
-				BNZeroMemory (&element, sizeof (API_Element));;
-				element.header.guid  = (*selNeigs)[i].guid;
+				API_Element element{};
+				element.header.guid  = selNeigs[i].guid;
 				err = ACAPI_Element_Get (&element);   
 				if (err == NoError) {
-					BNZeroMemory (&userData, sizeof (API_ElementUserData));
+					API_ElementUserData	userData{};
 					err = ACAPI_Element_GetUserData (&element.header, &userData);
 					if (userData.dataHdl!=0) {		
 						BIMTools::CHTruncate (*userData.dataHdl, dataStr, BMGetHandleSize (userData.dataHdl));

@@ -7,27 +7,16 @@
 #include "Panel_Test_Resource.h"
 #include "definitions.hpp"
 
-using namespace System::ComponentModel;
-using namespace System::Collections;
-using namespace System::Collections::Generic;
-using namespace System::Windows::Forms;
-using namespace System::Data;
-using namespace System::Drawing;
-using namespace System::Runtime::InteropServices;
-using namespace System::Collections::Generic;
-
 
 #define NOLClient "C:\\bim\\NOLClient\\"
 #define NOLServer "C:\\bim\\NOLServer\\"
-
-const int API_Extended_Stair = 100;
 
 namespace BIMTools {
 
 class IBrowserCallback
 {
 public:
-	virtual void importPSets(System::String^ psets) = 0;
+	virtual GSErrCode importPSets(System::String^ psets) = 0;
 	virtual System::String^ getCurrentProperties(System::String^ flags) = 0;
 };
 
@@ -59,12 +48,12 @@ public ref class ObjectLibraryResponse
 {
 public:
 	ObjectLibraryResponse() { 
-        productLineProperties = gcnew List<ProductLine^>();
+        productLineProperties = gcnew System::Collections::Generic::List<ProductLine^>(0);
     }
 	System::String^ accept;
 	System::String^ productLineType;
     System::String^ productLineName;
-    List<ProductLine^> ^productLineProperties;
+	System::Collections::Generic::List<ProductLine^> ^productLineProperties;
 	LibraryPart^ libraryPart;
     System::String^ ifcContent;
     System::String^ proprietaryContent;
@@ -122,11 +111,11 @@ void ErrorBeep (System::String^ format, int errCode);
 
 API_ElemTypeID	Neig_To_ElemID (API_NeigID neigID);
 
-void	CHCopyC (char* text, char* to);
+void CHTruncate (const char * destination, char * source, size_t num );
 
-void CHTruncate ( char * destination, char * source, size_t num );
+GSErrCode setUserData(API_Element &element, System::String ^json);
 
-void setUserData(API_Element &element, System::String ^json);
+GSErrCode CallUndo(System::String^ name, System::Func<GSErrCode>^ action);
 
 }
 

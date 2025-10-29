@@ -1,48 +1,11 @@
 
 #include "NOLUtil.h"
 
-
-#include "APIEnvir.h"
-#include "ACAPinc.h"
-#include "APIdefs.h"
-
-#include "definitions.hpp"
-
-// =============================================================================
-//
-// System Includes
-//
-// =============================================================================
-
-#include	<math.h>
-#include	<stdio.h>
-
-// =============================================================================
-//
-// API Includes
-//
-// =============================================================================
-
-#include	"Location.hpp"
-#include	"Folder.hpp"
-#include	"FileSystem.hpp"
-
-
-
-
-// --- Includes ----------------------------------------------------------------
-
-#include "DGModule.hpp"
-#include "IAPIAttrUIData.hpp"
-#include "APIAttrUIPanel.hpp"
-#include "IAPIToolUIData.hpp"
-#include "APIToolUIPanel.hpp"
-
+#include <msclr/marshal_cppstd.h>
 
 using namespace System;
 using namespace System::Text;
 using namespace System::Runtime::InteropServices;
-using namespace System::Collections::Generic;
 
 namespace BIMTools {
 
@@ -77,40 +40,32 @@ void ErrorBeep (System::String^ format, int errCode)
 // Convert the NeigID to element type
 // -----------------------------------------------------------------------------
 
-API_ElemTypeID	Neig_To_ElemID (API_NeigID neigID)
+API_ElemTypeID	Neig_To_ElemID(API_NeigID neigID)
 {
-	API_ElemTypeID	typeID;
+	API_ElemType	type;
 	GSErrCode		err;
 
-	err = ACAPI_Goodies (APIAny_NeigIDToElemTypeID, &neigID, &typeID);
+	err = ACAPI_Element_NeigIDToElemType(neigID, type);
 	if (err != NoError)
-		typeID = API_ZombieElemID;
+		type = API_ZombieElemID;
 
-	return typeID;
+	return type.typeID;
 }		// Neig_To_ElemID
 
-
-void	CHCopyC (char* text, char* to)
-{
-		strcpy  (to, text);
-}
-
-void CHTruncate ( char * destination, char * source, size_t num ) {
+void CHTruncate (const char * destination, char * source, size_t num ) {
 	strncpy ( source, destination, num );
 }
 
-void setUserData(API_Element &element, System::String ^json)
+GSErrCode setUserData(API_Element &element, System::String ^json)
 {
-	API_ElementUserData	userData;	
+	API_ElementUserData	userData{};	
 	GSErrCode			err;
 	
 	char* str = (char*)(void*)Marshal::StringToHGlobalAnsi(json);	
-	BNZeroMemory (&userData, sizeof (API_ElementUserData));
 	userData.dataHdl = BMAllocateHandle (Strlen32 (str) + 1, ALLOCATE_CLEAR, 0);
 	if (userData.dataHdl == NULL)
-		return;			//!!! error!!!
-	userData.flags = APIUserDataFlag_Copy | APIUserDataFlag_UndoAble;	
-	CHCopyC (str, *userData.dataHdl);  
+		return APIERR_MEMFULL;			//!!! error!!!	
+	CHCopyC (str, *userData.dataHdl);
 	userData.platformSign = GS::Win_Platform_Sign;
 	err = ACAPI_Element_SetUserData (&element.header, &userData);								
 	BMKillHandle (&userData.dataHdl);
@@ -120,7 +75,36 @@ void setUserData(API_Element &element, System::String ^json)
 		System::IO::File::WriteAllText(NOLClient + "debug\\ErrorMessage_setUserData.txt", "Error Code "+err);
 		WriteReport_Alert ("Could not set user data! \n"+"Error Code "+err);
 	}
+	return err;
 }
+
+GSErrCode Undo_Trampoline(void* handlePtr)
+{
+    GCHandle handle = GCHandle::FromIntPtr(IntPtr(handlePtr));
+    auto action = (System::Func<GSErrCode>^)handle.Target;
+    GSErrCode result = action();
+    handle.Free();
+    return result;
+}
+
+GSErrCode CallUndo(System::String^ name, System::Func<GSErrCode>^ action)
+{
+    // pin managed delegate
+    GCHandle handle = GCHandle::Alloc(action);
+    void* ptr = GCHandle::ToIntPtr(handle).ToPointer();
+
+    std::string nameNative = msclr::interop::marshal_as<std::string>(name);
+
+    GSErrCode err = ACAPI_CallUndoableCommand(
+        nameNative.c_str(),
+        [ptr]() -> GSErrCode {
+            return BIMTools::Undo_Trampoline(ptr);
+        }
+    );
+
+    return err;
+}
+
 
 }
 

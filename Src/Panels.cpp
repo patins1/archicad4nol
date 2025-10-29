@@ -13,6 +13,7 @@
 #include "APIEnvir.h"
 #include "ACAPinc.h"
 #include "APIdefs.h"
+#include "ACAPI_Goodies.h"
 
 #include "Panel_Test_Resource.h"
 #include "Panels.hpp"
@@ -40,14 +41,7 @@
 #include	"Folder.hpp"
 #include	"FileSystem.hpp"
 
-
-
-
-
-using namespace System::Runtime::InteropServices;
-using namespace System::Collections::Generic;
 using namespace Panel_Test;
-//http://archicad-talk.graphisoft.com/viewtopic.php?t=29105&highlight=button
 
 namespace PanelTest {
 
@@ -76,13 +70,8 @@ void	CopyPairs (char* text, char* to)
 		strcpy  (to, text);
 }
 
-static void	sprintf (char* to, char* text)
-{
-		strcpy  (to, text);
-}
-
 TestSettingsPage::TestSettingsPage (const DG::TabControl& tabControl, TBUI::IAPIToolUIData* puiData):
-	DG::TabPage (tabControl, 1, SettingsPageId),
+	DG::TabPage (tabControl, 1, ACAPI_GetOwnResModule(), SettingsPageId, InvalidResModule),
 	theList(GetReference (),1),
 	btnEdit(GetReference (),2),
 	uiData (puiData)
@@ -219,11 +208,13 @@ System::String^ TestSettingsPageObserver::getCurrentProperties(System::String^ f
 			objectType = "Space";
 		if (elementType==API_CurtainWallID)
 			objectType = "CurtainWall";
-		if (elementType==API_Extended_Stair)
+		if (elementType== API_StairID)
 			objectType = "Stair";
 
 		if (elementType==API_ObjectID) {
-			objectType = gcnew System::String(previousElem.object.info);
+			GS::UniString typeName = "UnresolvedType";
+			ACAPI_Element_GetElemTypeName(previousElem.header.type, typeName);
+			objectType = gcnew System::String(typeName.ToUStr());
 			System::IO::File::WriteAllText(NOLClient + "debug\\Resolved_API_ObjectID.txt", objectType);
 		}
 
@@ -259,12 +250,13 @@ System::String^ TestSettingsPageObserver::getCurrentProperties(System::String^ f
 	} 
 }
 
-void TestSettingsPageObserver::importPSets(System::String^ json) {
+GSErrCode TestSettingsPageObserver::importPSets(System::String^ json) {
 		ObjectLibraryResponse^ fooInput = importJson(json);
-		if (fooInput==nullptr) return;
+		if (fooInput==nullptr) return APIERR_BADPARS;
 		char* str = (char*)(void*)Marshal::StringToHGlobalAnsi(json);		
 		SetUserDataToDefault (str);
 		System::Runtime::InteropServices::Marshal::FreeHGlobal(System::IntPtr(str));
+		return NoError;
 }
 
 // ... TabPage notifications ...................................................
@@ -317,8 +309,8 @@ void	TestSettingsPageObserver::SetTexts (char* text)
     json = json->Replace("@xsi.type", "__type");
 	try { 
 		ObjectLibraryResponse^ foo = getSerializer()->Deserialize<ObjectLibraryResponse^>(json);
-		for (int i=0; i<foo->productLineProperties->Count; i++) {
-			System::String^ string = foo->productLineProperties[i]->name+" = "+foo->productLineProperties[i]->value;
+		for each (auto productLine in foo->productLineProperties) {
+			System::String^ string = productLine->name+" = "+ productLine->value;
 			char* str = (char*)(void*)Marshal::StringToHGlobalAnsi(string);
 			tabPage->theList.AppendItem ();
 			tabPage->theList.SetTabItemText (DG::ListBox::BottomItem, 1, str);
@@ -369,15 +361,11 @@ TestSettingsPanel::~TestSettingsPanel	 (void)
 
 bool	TestSettingsPanel::CreatePage (const DG::TabControl& tabControl, TBUI::IAPIToolUIData* data, DG::TabPage** tabPage)
 {
-	GSResModule actResModule = ACAPI_UseOwnResModule ();
-
 	this->tabPage = new TestSettingsPage (tabControl, data);
 	*tabPage = this->tabPage;
 
 	observer = new TestSettingsPageObserver (dynamic_cast<TestSettingsPage*> (this->tabPage));
 	observer->elementType = elementType;
-
-	ACAPI_ResetResModule (actResModule);
 
 	return true;
 }

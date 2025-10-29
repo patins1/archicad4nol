@@ -10,12 +10,6 @@
 #include "NOLUtil.h"
 #include "BrowserForm.h"
 
-using namespace System::ComponentModel;
-using namespace System::Collections;
-using namespace System::Collections::Generic;
-using namespace System::Windows::Forms;
-using namespace System::Data;
-using namespace System::Drawing;
 using namespace BIMTools;
 
 namespace Panel_Test {	
@@ -62,7 +56,7 @@ namespace Panel_Test {
 	public:
 		
 		void updateObjectPropertiesPage();
-		void updateProperty(String ^name, String ^value);
+		GSErrCode updateProperty(String ^name, String ^value);
 
 	protected:
 		/// <summary>
@@ -154,6 +148,8 @@ namespace Panel_Test {
 			virtual Object ^get() override;
 			virtual void set(Object ^value) override;
 		}
+		
+		GSErrCode updateProperty();
 	};
 	
 }

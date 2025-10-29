@@ -31,8 +31,6 @@
 using namespace PanelTest;
 using namespace Panel_Test;
 
-using namespace System::Runtime::InteropServices;
-
 TestSettingsPanel*	settingsPanel = NULL;
 
 enum {
@@ -47,14 +45,14 @@ enum {
 
 int	registrationSuccess = 0;
 
-const API_ElemTypeID elementTypes[] = {API_WallID,API_ColumnID,API_BeamID,API_WindowID,API_DoorID,API_ObjectID,API_LampID,API_SlabID,API_RoofID,API_MeshID,API_ZoneID,API_CurtainWallID};
+const API_ElemTypeID elementTypes[] = {API_WallID,API_ColumnID,API_BeamID,API_WindowID,API_DoorID,API_ObjectID,API_LampID,API_SlabID,API_RoofID,API_MeshID,API_ZoneID,API_CurtainWallID,API_StairID };
 
 
 // -----------------------------------------------------------------------------
 // Create tabpage callback function
 // -----------------------------------------------------------------------------
 
-static	GSErrCode	__ACENV_CALL	CreatePageCallback (Int32 refCon, const void* tabControl, void* data, void** tabPage)
+static	GSErrCode	CreatePageCallback (Int32 refCon, const void* tabControl, void* data, void** tabPage)
 {
 	bool success = false;
 	const DG::TabControl*	control = reinterpret_cast<const DG::TabControl*>(tabControl);
@@ -76,7 +74,7 @@ static	GSErrCode	__ACENV_CALL	CreatePageCallback (Int32 refCon, const void* tabC
 // Destroy tabpage callback function
 // -----------------------------------------------------------------------------
 
-static	GSErrCode	__ACENV_CALL	DestroyPageCallback (Int32 refCon, void* /*tabPage*/)
+static	GSErrCode	DestroyPageCallback (Int32 refCon, void* /*tabPage*/)
 {
 	refCon =  refCon; //supress warning
 										if (settingsPanel != NULL)
@@ -95,15 +93,10 @@ static	GSErrCode	__ACENV_CALL	DestroyPageCallback (Int32 refCon, void* /*tabPage
 // Dependency definitions
 // -----------------------------------------------------------------------------
 
-API_AddonType	__ACENV_CALL	CheckEnvironment (API_EnvirParams* envir)
+API_AddonType	CheckEnvironment (API_EnvirParams* envir)
 {
-	if (envir->serverInfo.serverApplication != APIAppl_ArchiCADID)
-		return APIAddon_DontRegister;
-
-	GSResModule saveResModule = ACAPI_UseOwnResModule ();
-	ACAPI_Resource_GetLocStr (envir->addOnInfo.name, 32000, 1);
-	ACAPI_Resource_GetLocStr (envir->addOnInfo.description, 32000, 2);
-	ACAPI_ResetResModule (saveResModule);
+	RSGetIndString(&envir->addOnInfo.name, 32000, 1, ACAPI_GetOwnResModule());
+	RSGetIndString(&envir->addOnInfo.description, 32000, 2, ACAPI_GetOwnResModule());
 
 	return APIAddon_Preload;
 }
@@ -113,26 +106,18 @@ API_AddonType	__ACENV_CALL	CheckEnvironment (API_EnvirParams* envir)
 // Interface definitions
 // -----------------------------------------------------------------------------
 
-GSErrCode	__ACENV_CALL	RegisterInterface (void)
+GSErrCode	RegisterInterface (void)
 {
 	GSErrCode err = NoError;
-
-	GSResModule saveResModule = ACAPI_UseOwnResModule ();
 
 	// ------ Custom Rolldown Panel into the Wall Settings dialog
 	for (int i=0; i<sizeof(elementTypes)/sizeof(API_ElemTypeID); i++)
 	{
-		err = ACAPI_Register_SettingsPanel (elementTypes[i], elementTypes[i], APIVarId_Generic, IDS_SETTINGSPAGE_ICON, IDS_SETTINGSPAGE_NAME, SettingsPageId, DG_DLG_VGROW, true);
+		err = ACAPI_AddOnIntegration_RegisterSettingsPanel(SettingsPanelRefCon, elementTypes[i], IDS_SETTINGSPAGE_ICON, IDS_SETTINGSPAGE_NAME, SettingsPageId, DG_DLG_VGROW, true);
 		if (err != NoError) {
 			WriteReport_Alert ("Panel_Test add-on: Cannot register element settings panel "+err);
 		}
-	}	
-	err = ACAPI_Register_SettingsPanel (API_Extended_Stair, API_ObjectID, APIVarId_SymbStair, IDS_SETTINGSPAGE_ICON, IDS_SETTINGSPAGE_NAME, SettingsPageId, DG_DLG_VGROW, true);
-	if (err != NoError) {
-		WriteReport_Alert ("Panel_Test add-on: Cannot register API_Extended_Stairs settings panel "+err);
 	}
-
-	ACAPI_ResetResModule (saveResModule);
 
 	return NoError;
 }
@@ -143,7 +128,7 @@ GSErrCode	__ACENV_CALL	RegisterInterface (void)
 //
 //  select the linked elements
 // -----------------------------------------------------------------------------
-static GSErrCode __ACENV_CALL	SelectionChangeHandlerProc (const API_Neig    *selElemNeig)
+static GSErrCode SelectionChangeHandlerProc (const API_Neig    *selElemNeig)
 {
 
     if (selElemNeig->neigID != APINeig_None) {
@@ -165,9 +150,9 @@ static GSErrCode __ACENV_CALL	SelectionChangeHandlerProc (const API_Neig    *sel
 void	Do_SelectionMonitor (bool switchOn)
 {
 	if (switchOn)
-		ACAPI_Notify_CatchSelectionChange (SelectionChangeHandlerProc);
+		ACAPI_Notification_CatchSelectionChange(SelectionChangeHandlerProc);
 	else
-		ACAPI_Notify_CatchSelectionChange (NULL);
+		ACAPI_Notification_CatchSelectionChange(NULL);
 
 	return;
 }		/* Do_SelectionMonitor */
@@ -208,7 +193,7 @@ LRESULT CALLBACK KeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
 // Called after the Add-On has been loaded into memory
 // -----------------------------------------------------------------------------
 
-GSErrCode	__ACENV_CALL Initialize	(void)
+GSErrCode	Initialize	(void)
 {
 	GSErrCode err = NoError;
 
@@ -224,14 +209,10 @@ GSErrCode	__ACENV_CALL Initialize	(void)
 	if (settingsPanel != NULL) 
 	for (int i=0; i<sizeof(elementTypes)/sizeof(API_ElemTypeID); i++) 
 	{
-		err = ACAPI_Install_PanelHandler (elementTypes[i], CreatePageCallback, DestroyPageCallback);
+		err = ACAPI_AddOnIntegration_InstallPanelHandler (elementTypes[i], CreatePageCallback, DestroyPageCallback);
 		if (err != NoError) {
 			WriteReport_Alert ("Panel_Test add-on: Element settings panel handler initialization failed on "+i);
 		}
-	}
-	err = ACAPI_Install_PanelHandler (API_Extended_Stair, CreatePageCallback, DestroyPageCallback);
-	if (err != NoError) {
-		WriteReport_Alert ("Panel_Test add-on: Element API_Extended_Stair settings panel handler initialization failed");
 	}
 
 	//IO::Location helpLoc;
@@ -258,7 +239,7 @@ GSErrCode	__ACENV_CALL Initialize	(void)
 // Called when the Add-On is going to be unloaded
 // -----------------------------------------------------------------------------
 
-GSErrCode	__ACENV_CALL FreeData	(void)
+GSErrCode	FreeData	(void)
 {
 	Do_SelectionMonitor (false);
 
